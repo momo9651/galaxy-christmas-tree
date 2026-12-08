@@ -520,11 +520,42 @@ export class Controls {
   async _loadStoredPhotos() {
     if (!this.photoStore) return;
     await this.photoStore.init();
-    const list = await this.photoStore.getAll();
+    let list = await this.photoStore.getAll();
+    if (!list.length) {
+      list = await this._seedPresetPhotos();
+    }
     for (const item of list) {
       this.experience.photoWall.addPhoto(item);
     }
     this.refreshPhotoUI();
+  }
+
+  /** 首次访问时把仓库内置预设照片挂到树上（写入 IndexedDB，之后可删可换）。 */
+  async _seedPresetPhotos() {
+    const presets = ['photos/arona.jpg'];
+    const base = import.meta.env.BASE_URL || './';
+    const seeded = [];
+    for (const rel of presets) {
+      try {
+        const url = new URL(`${base}${rel}`, window.location.href).href;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const name = rel.split('/').pop() || 'preset.jpg';
+        const file = new File([blob], name, { type: blob.type || 'image/jpeg' });
+        const normalized = await normalizeImageFile(file);
+        const item = {
+          id: `preset-${name.replace(/\.[^.]+$/, '')}`,
+          preset: true,
+          ...normalized,
+        };
+        await this.photoStore?.add(item);
+        seeded.push(item);
+      } catch (err) {
+        console.warn('Preset photo skipped:', rel, err);
+      }
+    }
+    return seeded;
   }
 
   _setPhotoModalStatus(message) {
