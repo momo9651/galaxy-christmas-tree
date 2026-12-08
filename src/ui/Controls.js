@@ -1,7 +1,9 @@
 import { THEMES, THEME_ORDER } from '../config/themes.js';
+import { SITE_CONFIG } from '../config/site.js';
 import { normalizeImageFile } from '../storage/PhotoStore.js';
 import { MAX_SHARE_PHOTOS, treeShareUrl } from '../storage/TreeShare.js';
 import { TreeShareDialog } from './TreeShareDialog.js';
+import { BackgroundMusic } from './BackgroundMusic.js';
 import { BlessingFinale } from './BlessingFinale.js';
 import {
   getFullscreenElement,
@@ -12,17 +14,13 @@ import {
 
 const GREETING_STORAGE_KEY = 'galaxy_tree_greeting';
 const BLESSING_STORAGE_KEY = 'galaxy_tree_blessing';
-const DEFAULT_GREETING = 'Merry Christmas';
+const DEFAULT_GREETING = SITE_CONFIG.greeting;
 
 const DEFAULT_BLESSING = {
-  to: 'TO: 亲爱的你',
-  lines: [
-    '圣诞快乐！',
-    '但愿这个冬天，爱与好运同在，',
-    '在无法预料的未来里，',
-    '我们平安就好。',
-    '祝眉目舒展，顺问冬安。',
-  ],
+  to: SITE_CONFIG.blessing.to,
+  lines: [...SITE_CONFIG.blessing.lines],
+  sender: SITE_CONFIG.blessing.sender || '',
+  fireworkText: SITE_CONFIG.blessing.fireworkText || '',
 };
 
 export class Controls {
@@ -39,6 +37,7 @@ export class Controls {
     this.btnReplay = document.getElementById('btn-replay');
     this.btnMode = document.getElementById('btn-mode');
     this.btnPhotoFireworks = document.getElementById('btn-photo-fireworks');
+    this.btnMusic = document.getElementById('btn-music');
     this.modeLabel = document.getElementById('mode-label');
     this.themeGroup = document.getElementById('theme-group');
     this.selectQuality = document.getElementById('select-quality');
@@ -84,6 +83,8 @@ export class Controls {
       document.getElementById('blessing-finale'),
       () => this.experience.targetTheme
     );
+    this.music = new BackgroundMusic(document.getElementById('bgm'), SITE_CONFIG.music);
+    this.music.setOnChange(() => this.syncMusicUI());
     this.plainFireworksActive = false;
     this._fontPreloadKey = '';
     this._fontPreloadPromise = null;
@@ -113,6 +114,7 @@ export class Controls {
     this.syncRotateUI();
     this.syncModeUI();
     this.syncFullscreenUI();
+    this.syncMusicUI();
     if (sharedTree) {
       document.body.classList.add('shared-mode');
       this.experience.setTheme(sharedTree.themeId);
@@ -131,16 +133,19 @@ export class Controls {
       this.refreshPhotoUI();
     } else {
       this.storedPhotosReady = this._loadStoredPhotos();
-      new TreeShareDialog(() => ({
-        greeting: this.savedGreeting,
-        blessing: this.blessing,
-        themeId: this.experience.themeId,
-        photos: this.experience.photoWall.items.map((photo) => photo.dataUrl),
-        captureTree: () => this.experience.captureTreePosterFrame(),
-      }));
+      new TreeShareDialog();
     }
 
     this.setToolbarHidden(true);
+  }
+
+  _defaultBlessing() {
+    return {
+      to: DEFAULT_BLESSING.to,
+      lines: [...DEFAULT_BLESSING.lines],
+      sender: DEFAULT_BLESSING.sender,
+      fireworkText: DEFAULT_BLESSING.fireworkText,
+    };
   }
 
   _loadBlessing() {
@@ -164,16 +169,21 @@ export class Controls {
     } catch {
       // 忽略损坏的本地缓存
     }
-    return { to: DEFAULT_BLESSING.to, lines: [...DEFAULT_BLESSING.lines] };
+    return this._defaultBlessing();
   }
 
   _hasCustomBlessing() {
     const greeting = this.savedGreeting?.trim();
-    const { to, lines, sender, fireworkText } = this.blessing;
+    const { to = '', lines = [], sender = '', fireworkText = '' } = this.blessing;
     const recipient = to.trim();
     const message = lines.map(line => line.trim()).filter(Boolean).join('\n');
+    const senderText = sender.trim();
+    const firework = fireworkText.trim();
+    const defaultSender = DEFAULT_BLESSING.sender.trim();
+    const defaultFirework = DEFAULT_BLESSING.fireworkText.trim();
     return Boolean(
-      sender?.trim() || fireworkText?.trim() ||
+      (senderText && senderText !== defaultSender) ||
+      (firework && firework !== defaultFirework) ||
       (greeting && greeting !== DEFAULT_GREETING) ||
       (recipient && recipient !== DEFAULT_BLESSING.to) ||
       (message && message !== DEFAULT_BLESSING.lines.join('\n'))
@@ -470,6 +480,23 @@ export class Controls {
     this.btnRotate.setAttribute('aria-label', auto ? '暂停自动旋转' : '继续自动旋转');
   }
 
+  syncMusicUI() {
+    if (!this.btnMusic) return;
+    const on = Boolean(this.music?.enabled) && !this.music?.failed;
+    this.btnMusic.classList.toggle('active', on);
+    this.btnMusic.setAttribute('aria-pressed', String(on));
+    if (this.music?.failed) {
+      this.btnMusic.title = '背景音乐加载失败，请检查 music/music.mp3';
+      this.btnMusic.setAttribute('aria-label', '背景音乐不可用');
+    } else if (on) {
+      this.btnMusic.title = '关闭背景音乐';
+      this.btnMusic.setAttribute('aria-label', '关闭背景音乐');
+    } else {
+      this.btnMusic.title = '播放背景音乐';
+      this.btnMusic.setAttribute('aria-label', '播放背景音乐');
+    }
+  }
+
   syncModeUI() {
     const isScatter = this.experience.mode === 'SCATTER';
     const isFocus = this.experience.mode === 'FOCUS';
@@ -530,10 +557,10 @@ export class Controls {
     this.refreshPhotoUI();
   }
 
-  /** 首次访问时把仓库内置预设照片挂到树上（写入 IndexedDB，之后可删可换）。 */
+  /** 首次访问时把仓库内置演示照片挂到树上（写入 IndexedDB，之后可删可换）。 */
   async _seedPresetPhotos() {
-    const presets = ['photos/arona.jpg'];
-    const base = import.meta.env.BASE_URL || './';
+    const presets = Array.from({ length: 12 }, (_, index) => `photos/${index + 1}.jpg`);
+    const base = import.meta.env?.BASE_URL || './';
     const seeded = [];
     for (const rel of presets) {
       try {
@@ -832,6 +859,11 @@ export class Controls {
       this.startFireworks();
     });
 
+    this.btnMusic?.addEventListener('click', () => {
+      this.music?.toggle();
+      this.syncMusicUI();
+    });
+
     this.selectQuality.addEventListener('change', (e) => {
       this.experience.setQuality(e.target.value);
     });
@@ -859,8 +891,8 @@ export class Controls {
     this.btnBlessingReset?.addEventListener('click', () => {
       this.inputBlessingTo.value = DEFAULT_BLESSING.to;
       this.inputBlessingBody.value = DEFAULT_BLESSING.lines.join('\n');
-      this.inputBlessingSender.value = '';
-      this.inputBlessingFirework.value = '';
+      this.inputBlessingSender.value = DEFAULT_BLESSING.sender;
+      this.inputBlessingFirework.value = DEFAULT_BLESSING.fireworkText;
     });
     this.btnBlessingSave?.addEventListener('click', () => {
       const to = this.inputBlessingTo.value.trim();
@@ -868,11 +900,11 @@ export class Controls {
         .split(/\r?\n/)
         .map((s) => s.trim())
         .filter(Boolean);
-      this.blessing = {
-        ...(to || lines.length ? { to, lines } : DEFAULT_BLESSING),
-        sender: this.inputBlessingSender.value.trim(),
-        fireworkText: this.inputBlessingFirework.value.trim(),
-      };
+      const sender = this.inputBlessingSender.value.trim();
+      const fireworkText = this.inputBlessingFirework.value.trim();
+      this.blessing = to || lines.length
+        ? { to, lines, sender, fireworkText }
+        : this._defaultBlessing();
       localStorage.setItem(BLESSING_STORAGE_KEY, JSON.stringify(this.blessing));
       this.closeBlessingModal();
       if (this.experience.mode !== 'TREE') this.experience.setMode('TREE');

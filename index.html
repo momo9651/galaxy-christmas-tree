@@ -30,6 +30,7 @@
       <span id="mode-label">星云散开</span>
     </button>
     <button id="btn-photo-fireworks" class="tool-btn" type="button" aria-pressed="false">烟花秀</button>
+    <button id="btn-music" class="tool-btn" type="button" title="播放背景音乐" aria-label="播放背景音乐" aria-pressed="false">音乐</button>
 
     <div class="divider" aria-hidden="true"></div>
 
@@ -197,6 +198,8 @@
   <div class="brand-mark" aria-hidden="true">✧ Galaxy Christmas Tree ✧</div>
 
   <canvas id="blessing-finale" class="blessing-finale" role="img" hidden></canvas>
+
+  <audio id="bgm" loop preload="auto" aria-hidden="true"></audio>
 
   <div id="webgl-error" class="error-overlay hidden">
     <strong id="webgl-error-title">无法启动 3D 星河场景</strong>

@@ -4,56 +4,43 @@ import { HandController } from './interaction/HandController.js';
 import { Controls } from './ui/Controls.js';
 import { setupMobileLandscape } from './ui/MobileLandscape.js';
 import { PhotoStore } from './storage/PhotoStore.js';
-import { readTreeShare, treeShareUrl } from './storage/TreeShare.js';
+import { CLOUD_SHARE_DISABLED_MESSAGE, treeShareUrl } from './storage/TreeShare.js';
 
 const canvas = document.getElementById('scene');
 const errorOverlay = document.getElementById('webgl-error');
 const errorTitle = document.getElementById('webgl-error-title');
 const errorText = document.getElementById('webgl-error-text');
 const sharedId = new URL(location.href).searchParams.get('s');
-let sharedTree;
 
 function showFatalError(msg) {
   errorText.textContent = msg;
   errorOverlay.classList.remove('hidden');
-  if (sharedId === null) return;
+}
+
+/**
+ * 纯前端版不再读取任何云端分享。
+ * 带 ?s= 打开时直接给出友好说明与回首页入口，不发网络请求。
+ */
+function showShareClosed() {
+  errorTitle.textContent = '云端分享已关闭';
+  errorText.textContent =
+    `${CLOUD_SHARE_DISABLED_MESSAGE}，无法打开这份云端祝福。请返回首页欣赏本地圣诞树。`;
+  errorOverlay.classList.remove('hidden');
 
   const fallback = document.getElementById('share-fallback');
   fallback.classList.remove('hidden');
-  const makeTree = document.createElement('a');
-  makeTree.href = treeShareUrl();
-  makeTree.className = 'tool-btn';
-  makeTree.textContent = '制作我的圣诞树';
-  errorTitle.textContent = sharedTree?.greeting || '无法打开圣诞树分享';
   fallback.replaceChildren();
-  if (sharedTree) {
-    const blessing = document.createElement('p');
-    blessing.textContent = [sharedTree.blessing?.to, ...(sharedTree.blessing?.lines || [])].filter(Boolean).join('\n');
-    const grid = document.createElement('div');
-    grid.className = 'photo-grid';
-    for (const photo of sharedTree.photos) {
-      const original = document.createElement('a');
-      original.className = 'photo-thumb-card';
-      original.href = photo.url;
-      const img = document.createElement('img');
-      img.src = photo.url;
-      img.alt = '查看分享照片';
-      img.loading = 'lazy';
-      original.append(img);
-      grid.append(original);
-    }
-    fallback.append(blessing, grid);
-  }
-  fallback.append(makeTree);
+  const home = document.createElement('a');
+  home.href = treeShareUrl();
+  home.className = 'tool-btn';
+  home.textContent = '返回首页';
+  fallback.append(home);
 }
 
 async function start() {
   if (sharedId !== null) {
-    errorTitle.textContent = '正在打开圣诞树分享';
-    errorText.textContent = '正在读取照片和祝福…';
-    errorOverlay.classList.remove('hidden');
-    sharedTree = await readTreeShare(sharedId);
-    errorOverlay.classList.add('hidden');
+    showShareClosed();
+    return;
   }
   let controls = null;
   let landscape;
@@ -61,7 +48,7 @@ async function start() {
     !experience.introCompleted || Boolean(controls?.openingPlaying) || experience.photoFireworks.playing
   );
 
-  const photoStore = sharedTree ? null : new PhotoStore();
+  const photoStore = new PhotoStore();
 
   const experience = new Experience(canvas, {
     onStatus: (info) => controls?.updateStatus(info),
@@ -116,7 +103,7 @@ async function start() {
     },
   });
 
-  controls = new Controls({ experience, handController, photoStore, sharedTree, onOpeningPlaybackChange: syncPlayback });
+  controls = new Controls({ experience, handController, photoStore, onOpeningPlaybackChange: syncPlayback });
   landscape = setupMobileLandscape(
     document.getElementById('btn-landscape'),
     document.getElementById('btn-toolbar-landscape'),

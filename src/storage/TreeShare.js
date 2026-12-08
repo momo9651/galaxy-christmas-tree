@@ -1,7 +1,7 @@
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config/supabase.js';
 import { normalizeImageFile } from './PhotoStore.js';
 
 export const MAX_SHARE_PHOTOS = 25;
+export const CLOUD_SHARE_DISABLED_MESSAGE = '当前为纯前端版，云分享已关闭';
 const IDENTITY_KEY = 'galaxy_tree_share_identity';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const key = /^[a-f0-9]{64}$/;
@@ -30,26 +30,13 @@ export function treeShareIdentity(storage = localStorage) {
   return uuid.test(value?.browserId) && key.test(value?.browserKey) ? value : null;
 }
 
-export async function requestTreeShare(input) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45_000);
-  try {
-    const response = await fetch(SUPABASE_URL + '/functions/v1/tree-share', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_PUBLISHABLE_KEY },
-      body: JSON.stringify({ protocolVersion: 1, ...input }),
-      signal: controller.signal,
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || '分享服务暂时不可用，请稍后重试');
-    return result;
-  } catch (error) {
-    if (controller.signal.aborted) throw new Error('分享请求超时，请重试');
-    if (error instanceof TypeError) throw new Error('无法连接分享服务，请检查网络后重试');
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
+/**
+ * 纯前端版不再连接任何云端分享接口。
+ * 保留同签名函数，便于测试或未来替换为自建服务时注入 request；
+ * 运行时默认调用会直接给出中文提示，不会发出网络请求。
+ */
+export async function requestTreeShare() {
+  throw new Error(CLOUD_SHARE_DISABLED_MESSAGE);
 }
 
 export function treeShareUrl(shareId, address = location.href) {
